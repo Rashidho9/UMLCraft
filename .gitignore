@@ -1,0 +1,13 @@
+# Compiled Java classes
+bin/
+*.class
+
+# Eclipse workspace / local settings
+.metadata/
+.settings/
+*.tmp
+*.bak
+
+# OS files
+.DS_Store
+Thumbs.db
