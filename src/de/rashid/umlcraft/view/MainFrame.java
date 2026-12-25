@@ -17,7 +17,9 @@ import javax.swing.JToolBar;
 import de.rashid.umlcraft.controller.EditorController;
 import de.rashid.umlcraft.controller.EditorMode;
 import de.rashid.umlcraft.model.Diagram;
+import de.rashid.umlcraft.model.RelationType;
 import de.rashid.umlcraft.model.UmlClass;
+import de.rashid.umlcraft.model.UmlRelation;
 
 public class MainFrame extends JFrame {
 
@@ -43,6 +45,12 @@ public class MainFrame extends JFrame {
         bestellung.addAttribute("- nummer: String");
         bestellung.addMethod("+ berechnen(): double");
         diagram.addClass(bestellung);
+        
+        UmlRelation sampleRel = new UmlRelation(kunde.getId(), bestellung.getId(), RelationType.ASSOCIATION);
+        sampleRel.setSourceMultiplicity("1");
+        sampleRel.setTargetMultiplicity("0..*");
+        sampleRel.setLabel("tätigt");
+        diagram.addRelation(sampleRel);
 
         DiagramPanel diagramPanel = new DiagramPanel(diagram);
         add(diagramPanel, BorderLayout.CENTER);
@@ -112,9 +120,16 @@ public class MainFrame extends JFrame {
         palette.add(Box.createVerticalStrut(12));
         palette.add(new JLabel("Verbindungen"));
         palette.add(Box.createVerticalStrut(4));
-        palette.add(new JButton("Assoziation"));
+
+        JButton assocBtn = new JButton("Assoziation");
+        assocBtn.addActionListener(e -> controller.setMode(EditorMode.ADD_ASSOCIATION));
+        palette.add(assocBtn);
+
         palette.add(Box.createVerticalStrut(4));
-        palette.add(new JButton("Vererbung"));
+
+        JButton inheritBtn = new JButton("Vererbung");
+        inheritBtn.addActionListener(e -> controller.setMode(EditorMode.ADD_INHERITANCE));
+        palette.add(inheritBtn);
 
         return palette;
     }

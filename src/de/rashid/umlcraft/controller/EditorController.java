@@ -8,10 +8,12 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import de.rashid.umlcraft.model.Diagram;
+import de.rashid.umlcraft.model.RelationType;
 import de.rashid.umlcraft.model.UmlClass;
-import de.rashid.umlcraft.view.DiagramPanel;
+import de.rashid.umlcraft.model.UmlRelation;
 import de.rashid.umlcraft.view.ClassEditDialog;
-
+import de.rashid.umlcraft.view.DiagramPanel;
+import de.rashid.umlcraft.view.RelationEditDialog;
 
 public class EditorController {
 
@@ -21,7 +23,9 @@ public class EditorController {
 
     private EditorMode mode = EditorMode.SELECT;
     private String selectedClassId;
-    
+    private String selectedRelationId;
+    private String pendingSourceClassId; // Merkt sich Klick 1 (Startklasse)
+
     private UmlClass draggingClass;
     private int dragOffsetX;
     private int dragOffsetY;
@@ -32,22 +36,16 @@ public class EditorController {
         this.diagramPanel = diagramPanel;
         this.statusUpdater = statusUpdater;
 
-        // Mausklicks auf der Zeichenfläche an den Controller weiterleiten
-        this.diagramPanel.addMouseListener(new MouseAdapter() {
-            @Override
-            public void mousePressed(MouseEvent e) {
-                handleCanvasClick(e.getX(), e.getY());
-                if (mode == EditorMode.SELECT && e.getClickCount() == 2 && selectedClassId != null) {
-                    draggingClass = null;
-                    editSelectedClass();
-                }
-            }
-        });
-        
+        // Genau EIN MouseAdapter für Klicks, Doppelklick und Drag & Drop
         MouseAdapter mouseHandler = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
                 handleCanvasClick(e.getX(), e.getY());
+                if (mode == EditorMode.SELECT && e.getClickCount() == 2
+                        && (selectedClassId != null || selectedRelationId != null)) {
+                    draggingClass = null;
+                    editSelectedClass();
+                }
             }
 
             @Override
@@ -55,7 +53,6 @@ public class EditorController {
                 if (draggingClass == null) {
                     return;
                 }
-                // Verhindert, dass die Box über den linken/oberen Rand rutscht
                 int newX = Math.max(0, e.getX() - dragOffsetX);
                 int newY = Math.max(0, e.getY() - dragOffsetY);
                 draggingClass.setPosition(newX, newY);
@@ -64,7 +61,7 @@ public class EditorController {
 
             @Override
             public void mouseReleased(MouseEvent e) {
-                draggingClass = null; // Box loslassen
+                draggingClass = null;
             }
         };
         this.diagramPanel.addMouseListener(mouseHandler);
@@ -75,40 +72,84 @@ public class EditorController {
 
     public void setMode(EditorMode mode) {
         this.mode = mode;
+        this.pendingSourceClassId = null;
+        diagramPanel.setPendingSourceClassId(null);
         updateStatus();
     }
 
     private void handleCanvasClick(int x, int y) {
         if (mode == EditorMode.ADD_CLASS) {
             createClassAt(x, y);
+        } else if (mode == EditorMode.ADD_ASSOCIATION) {
+            handleRelationClick(x, y, RelationType.ASSOCIATION);
+        } else if (mode == EditorMode.ADD_INHERITANCE) {
+            handleRelationClick(x, y, RelationType.INHERITANCE);
         } else if (mode == EditorMode.SELECT) {
-            selectClassAt(x, y);
+            selectElementAt(x, y);
         }
-        // Assoziation & Vererbung bauen wir in Sprint 3 (Vorgang I) ein
     }
 
     private void createClassAt(int x, int y) {
         String name = JOptionPane.showInputDialog(diagramPanel, "Klassenname:");
         if (name == null || name.isBlank()) {
-            return; // Abgebrochen oder leer -> nichts anlegen
+            return;
         }
         UmlClass newClass = new UmlClass(name, x, y);
         diagram.addClass(newClass);
         selectedClassId = newClass.getId();
         diagramPanel.setSelectedClassId(selectedClassId);
-        // Nach dem Erstellen automatisch zurück in den Auswahl-Modus
         setMode(EditorMode.SELECT);
     }
 
-    private void selectClassAt(int x, int y) {
+    private void handleRelationClick(int x, int y, RelationType type) {
         UmlClass hit = diagramPanel.findClassAt(x, y);
-        selectedClassId = (hit == null) ? null : hit.getId();
-        if (hit != null) {
-            draggingClass = hit;
-            dragOffsetX = x - hit.getX(); // Abstand Maus -> linke Kante der Box
-            dragOffsetY = y - hit.getY(); // Abstand Maus -> obere Kante der Box
+
+        if (hit == null) {
+            pendingSourceClassId = null;
+            diagramPanel.setPendingSourceClassId(null);
+            statusUpdater.accept("Ungültig: Bitte eine Klasse anklicken.");
+            return;
+        }
+
+        if (pendingSourceClassId == null) {
+            pendingSourceClassId = hit.getId();
+            diagramPanel.setPendingSourceClassId(pendingSourceClassId);
+            statusUpdater.accept("Startklasse „" + hit.getName() + "“ gewählt – jetzt Zielklasse anklicken.");
+            return;
+        }
+
+        if (pendingSourceClassId.equals(hit.getId())) {
+            pendingSourceClassId = null;
+            diagramPanel.setPendingSourceClassId(null);
+            statusUpdater.accept("Ungültig: Start- und Zielklasse müssen verschieden sein.");
+            return;
+        }
+
+        UmlRelation relation = new UmlRelation(pendingSourceClassId, hit.getId(), type);
+        diagram.addRelation(relation);
+        selectedClassId = null;
+        selectedRelationId = relation.getId();
+        diagramPanel.setSelectedClassId(null);
+        diagramPanel.setSelectedRelationId(selectedRelationId);
+        setMode(EditorMode.SELECT);
+    }
+
+    private void selectElementAt(int x, int y) {
+        UmlClass hitClass = diagramPanel.findClassAt(x, y);
+        if (hitClass != null) {
+            selectedClassId = hitClass.getId();
+            selectedRelationId = null;
+            draggingClass = hitClass;
+            dragOffsetX = x - hitClass.getX();
+            dragOffsetY = y - hitClass.getY();
+        } else {
+            UmlRelation hitRel = diagramPanel.findRelationAt(x, y);
+            selectedClassId = null;
+            selectedRelationId = (hitRel == null) ? null : hitRel.getId();
+            draggingClass = null;
         }
         diagramPanel.setSelectedClassId(selectedClassId);
+        diagramPanel.setSelectedRelationId(selectedRelationId);
         updateStatus();
     }
 
@@ -119,44 +160,81 @@ public class EditorController {
                 diagram.getRelations().size());
         statusUpdater.accept(text);
     }
-    
+
     public void editSelectedClass() {
-        if (selectedClassId == null) {
-            statusUpdater.accept("Bitte zuerst eine Klasse auswählen.");
+        if (selectedClassId != null) {
+            UmlClass selected = diagram.findClassById(selectedClassId);
+            if (selected == null) {
+                return;
+            }
+            ClassEditDialog dialog = new ClassEditDialog(
+                    SwingUtilities.getWindowAncestor(diagramPanel), selected);
+            dialog.setVisible(true);
+            if (dialog.isConfirmed()) {
+                diagramPanel.repaint();
+                updateStatus();
+            }
             return;
         }
-        UmlClass selected = diagram.findClassById(selectedClassId);
-        if (selected == null) {
+        if (selectedRelationId != null) {
+            UmlRelation rel = findRelationById(selectedRelationId);
+            if (rel == null) {
+                return;
+            }
+            RelationEditDialog dialog = new RelationEditDialog(
+                    SwingUtilities.getWindowAncestor(diagramPanel), rel);
+            dialog.setVisible(true);
+            if (dialog.isConfirmed()) {
+                diagramPanel.repaint();
+                updateStatus();
+            }
             return;
         }
-        ClassEditDialog dialog = new ClassEditDialog(
-                SwingUtilities.getWindowAncestor(diagramPanel), selected);
-        dialog.setVisible(true);
-        if (dialog.isConfirmed()) {
-            diagramPanel.repaint();
-            updateStatus();
-        }
+        statusUpdater.accept("Bitte zuerst eine Klasse oder Beziehung auswählen.");
     }
 
     public void deleteSelectedClass() {
-        if (selectedClassId == null) {
-            statusUpdater.accept("Bitte zuerst eine Klasse auswählen.");
+        if (selectedClassId != null) {
+            UmlClass selected = diagram.findClassById(selectedClassId);
+            if (selected == null) {
+                return;
+            }
+            int choice = JOptionPane.showConfirmDialog(
+                    diagramPanel,
+                    "Klasse „" + selected.getName() + "“ wirklich löschen?",
+                    "Klasse löschen",
+                    JOptionPane.YES_NO_OPTION);
+            if (choice == JOptionPane.YES_OPTION) {
+                diagram.removeClass(selectedClassId);
+                selectedClassId = null;
+                diagramPanel.setSelectedClassId(null);
+                updateStatus();
+            }
             return;
         }
-        UmlClass selected = diagram.findClassById(selectedClassId);
-        if (selected == null) {
+        if (selectedRelationId != null) {
+            int choice = JOptionPane.showConfirmDialog(
+                    diagramPanel,
+                    "Ausgewählte Beziehung wirklich löschen?",
+                    "Beziehung löschen",
+                    JOptionPane.YES_NO_OPTION);
+            if (choice == JOptionPane.YES_OPTION) {
+                diagram.removeRelation(selectedRelationId);
+                selectedRelationId = null;
+                diagramPanel.setSelectedRelationId(null);
+                updateStatus();
+            }
             return;
         }
-        int choice = JOptionPane.showConfirmDialog(
-                diagramPanel,
-                "Klasse „" + selected.getName() + "“ wirklich löschen?",
-                "Klasse löschen",
-                JOptionPane.YES_NO_OPTION);
-        if (choice == JOptionPane.YES_OPTION) {
-            diagram.removeClass(selectedClassId); // nutzt dein Kaskadenlöschen!
-            selectedClassId = null;
-            diagramPanel.setSelectedClassId(null);
-            updateStatus();
+        statusUpdater.accept("Bitte zuerst eine Klasse oder Beziehung auswählen.");
+    }
+
+    private UmlRelation findRelationById(String relationId) {
+        for (UmlRelation r : diagram.getRelations()) {
+            if (r.getId().equals(relationId)) {
+                return r;
+            }
         }
+        return null;
     }
 }
