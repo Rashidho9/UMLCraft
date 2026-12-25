@@ -1,30 +1,39 @@
 package de.rashid.umlcraft.controller;
 
+import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.function.Consumer;
 
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import javax.swing.filechooser.FileNameExtensionFilter;
 
 import de.rashid.umlcraft.model.Diagram;
 import de.rashid.umlcraft.model.RelationType;
 import de.rashid.umlcraft.model.UmlClass;
 import de.rashid.umlcraft.model.UmlRelation;
+import de.rashid.umlcraft.persistence.JsonDiagramStorage;
 import de.rashid.umlcraft.view.ClassEditDialog;
 import de.rashid.umlcraft.view.DiagramPanel;
 import de.rashid.umlcraft.view.RelationEditDialog;
 
 public class EditorController {
 
-    private final Diagram diagram;
+    private Diagram diagram; // nicht mehr final, damit Neu/Öffnen ein neues Diagramm laden kann
     private final DiagramPanel diagramPanel;
     private final Consumer<String> statusUpdater;
+    private final JsonDiagramStorage storage = new JsonDiagramStorage();
 
+    private Path currentFile;
     private EditorMode mode = EditorMode.SELECT;
     private String selectedClassId;
     private String selectedRelationId;
-    private String pendingSourceClassId; // Merkt sich Klick 1 (Startklasse)
+    private String pendingSourceClassId;
 
     private UmlClass draggingClass;
     private int dragOffsetX;
@@ -36,7 +45,6 @@ public class EditorController {
         this.diagramPanel = diagramPanel;
         this.statusUpdater = statusUpdater;
 
-        // Genau EIN MouseAdapter für Klicks, Doppelklick und Drag & Drop
         MouseAdapter mouseHandler = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -70,6 +78,100 @@ public class EditorController {
         updateStatus();
     }
 
+    // --- Datei-Funktionen (UC-07, UC-08, UC-09) ---
+
+    public void newDiagram() {
+        if (!diagram.getClasses().isEmpty()) {
+            int choice = JOptionPane.showConfirmDialog(
+                    diagramPanel,
+                    "Aktuelles Diagramm verwerfen und ein neues leeres Diagramm starten?",
+                    "Neues Diagramm",
+                    JOptionPane.YES_NO_OPTION);
+            if (choice != JOptionPane.YES_OPTION) {
+                return;
+            }
+        }
+        this.diagram = new Diagram("Unbenannt");
+        this.currentFile = null;
+        resetSelection();
+        diagramPanel.setDiagram(this.diagram);
+        updateWindowTitle();
+        setMode(EditorMode.SELECT);
+    }
+
+    public void saveDiagram() {
+        JFileChooser chooser = createJsonChooser();
+        if (currentFile != null) {
+            chooser.setSelectedFile(currentFile.toFile());
+        }
+        if (chooser.showSaveDialog(diagramPanel) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        Path target = chooser.getSelectedFile().toPath();
+        // Endung .json automatisch anhängen, falls der Nutzer sie weglässt
+        if (!target.getFileName().toString().toLowerCase().endsWith(".json")) {
+            target = target.resolveSibling(target.getFileName().toString() + ".json");
+        }
+        try {
+            storage.save(diagram, target);
+            currentFile = target;
+            updateWindowTitle();
+            statusUpdater.accept("Gespeichert: " + currentFile.getFileName());
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(
+                    diagramPanel,
+                    "Fehler beim Speichern:\n" + ex.getMessage(),
+                    "Speichern fehlgeschlagen",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    public void openDiagram() {
+        JFileChooser chooser = createJsonChooser();
+        if (chooser.showOpenDialog(diagramPanel) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        Path source = chooser.getSelectedFile().toPath();
+        try {
+            Diagram loaded = storage.load(source);
+            this.diagram = loaded;
+            this.currentFile = source;
+            resetSelection();
+            diagramPanel.setDiagram(this.diagram);
+            updateWindowTitle();
+            setMode(EditorMode.SELECT);
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(
+                    diagramPanel,
+                    "Fehler beim Laden:\n" + ex.getMessage(),
+                    "Öffnen fehlgeschlagen",
+                    JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private JFileChooser createJsonChooser() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter("UMLCraft JSON-Dateien (*.json)", "json"));
+        return chooser;
+    }
+
+    private void resetSelection() {
+        selectedClassId = null;
+        selectedRelationId = null;
+        pendingSourceClassId = null;
+        draggingClass = null;
+    }
+
+    private void updateWindowTitle() {
+        Window window = SwingUtilities.getWindowAncestor(diagramPanel);
+        if (window instanceof JFrame frame) {
+            String suffix = (currentFile == null) ? "Unbenannt" : currentFile.getFileName().toString();
+            frame.setTitle("UMLCraft v1.0 – " + suffix);
+        }
+    }
+
+    // --- Bearbeitung & Zeichenfläche ---
+
     public void setMode(EditorMode mode) {
         this.mode = mode;
         this.pendingSourceClassId = null;
@@ -97,7 +199,9 @@ public class EditorController {
         UmlClass newClass = new UmlClass(name, x, y);
         diagram.addClass(newClass);
         selectedClassId = newClass.getId();
+        selectedRelationId = null;
         diagramPanel.setSelectedClassId(selectedClassId);
+        diagramPanel.setSelectedRelationId(null);
         setMode(EditorMode.SELECT);
     }
 
@@ -154,10 +258,12 @@ public class EditorController {
     }
 
     public void updateStatus() {
-        String text = String.format("Modus: %s  |  %d Klassen, %d Beziehungen",
+        String fileInfo = (currentFile == null) ? "" : "  |  Datei: " + currentFile.getFileName();
+        String text = String.format("Modus: %s  |  %d Klassen, %d Beziehungen%s",
                 mode.getLabel(),
                 diagram.getClasses().size(),
-                diagram.getRelations().size());
+                diagram.getRelations().size(),
+                fileInfo);
         statusUpdater.accept(text);
     }
 

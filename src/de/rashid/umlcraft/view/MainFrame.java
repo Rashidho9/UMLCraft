@@ -2,6 +2,8 @@ package de.rashid.umlcraft.view;
 
 import java.awt.BorderLayout;
 import java.awt.Dimension;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -11,8 +13,11 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
+import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JToolBar;
+import javax.swing.KeyStroke;
 
 import de.rashid.umlcraft.controller.EditorController;
 import de.rashid.umlcraft.controller.EditorMode;
@@ -27,13 +32,32 @@ public class MainFrame extends JFrame {
     private final EditorController controller;
 
     public MainFrame() {
-        super("UMLCraft v1.0");
+        super("UMLCraft v1.0 – Beispiel");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(1100, 700);
         setLocationRelativeTo(null);
         setLayout(new BorderLayout());
 
         // 1. Datenmodell + Zeichenfläche (CENTER) anlegen
+        Diagram diagram = createSampleDiagram();
+        DiagramPanel diagramPanel = new DiagramPanel(diagram);
+        add(diagramPanel, BorderLayout.CENTER);
+
+        // 2. Statusleiste (SOUTH) anlegen
+        statusLabel = new JLabel("Modus: Auswahl  |  0 Klassen, 0 Beziehungen");
+        statusLabel.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+        add(statusLabel, BorderLayout.SOUTH);
+
+        // 3. Controller erst starten, wenn Panel und StatusLabel existieren
+        controller = new EditorController(diagram, diagramPanel, statusLabel::setText);
+
+        // 4. NORTH & WEST hinzufügen
+        setJMenuBar(createMenuBar());
+        add(createToolBar(), BorderLayout.NORTH);
+        add(createToolPalette(), BorderLayout.WEST);
+    }
+
+    private Diagram createSampleDiagram() {
         Diagram diagram = new Diagram("Shop");
         UmlClass kunde = new UmlClass("Kunde", 80, 80);
         kunde.addAttribute("- id: int");
@@ -45,46 +69,91 @@ public class MainFrame extends JFrame {
         bestellung.addAttribute("- nummer: String");
         bestellung.addMethod("+ berechnen(): double");
         diagram.addClass(bestellung);
-        
-        UmlRelation sampleRel = new UmlRelation(kunde.getId(), bestellung.getId(), RelationType.ASSOCIATION);
+
+        UmlRelation sampleRel = new UmlRelation(
+                kunde.getId(), bestellung.getId(), RelationType.ASSOCIATION);
         sampleRel.setSourceMultiplicity("1");
         sampleRel.setTargetMultiplicity("0..*");
         sampleRel.setLabel("tätigt");
         diagram.addRelation(sampleRel);
-
-        DiagramPanel diagramPanel = new DiagramPanel(diagram);
-        add(diagramPanel, BorderLayout.CENTER);
-
-        // 2. Statusleiste (SOUTH) anlegen
-        statusLabel = new JLabel("Modus: Auswahl  |  0 Klassen, 0 Beziehungen");
-        statusLabel.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
-        add(statusLabel, BorderLayout.SOUTH);
-
-        // 3. Controller erst starten, wenn Panel und StatusLabel existieren!
-        controller = new EditorController(diagram, diagramPanel, statusLabel::setText);
-
-        // 4. NORTH & WEST hinzufügen (jetzt ist controller garantiert nicht null)
-        setJMenuBar(createMenuBar());
-        add(createToolBar(), BorderLayout.NORTH);
-        add(createToolPalette(), BorderLayout.WEST);
+        return diagram;
     }
 
     private JMenuBar createMenuBar() {
         JMenuBar menuBar = new JMenuBar();
-        menuBar.add(new JMenu("Datei"));
-        menuBar.add(new JMenu("Bearbeiten"));
-        menuBar.add(new JMenu("Hilfe"));
+
+        // Menü: Datei
+        JMenu fileMenu = new JMenu("Datei");
+
+        JMenuItem newItem = new JMenuItem("Neu");
+        newItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_N, InputEvent.CTRL_DOWN_MASK));
+        newItem.addActionListener(e -> controller.newDiagram());
+        fileMenu.add(newItem);
+
+        JMenuItem openItem = new JMenuItem("Öffnen...");
+        openItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_O, InputEvent.CTRL_DOWN_MASK));
+        openItem.addActionListener(e -> controller.openDiagram());
+        fileMenu.add(openItem);
+
+        JMenuItem saveItem = new JMenuItem("Speichern...");
+        saveItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK));
+        saveItem.addActionListener(e -> controller.saveDiagram());
+        fileMenu.add(saveItem);
+
+        fileMenu.addSeparator();
+
+        JMenuItem exitItem = new JMenuItem("Beenden");
+        exitItem.addActionListener(e -> dispose());
+        fileMenu.add(exitItem);
+
+        // Menü: Bearbeiten
+        JMenu editMenu = new JMenu("Bearbeiten");
+
+        JMenuItem editItem = new JMenuItem("Auswahl bearbeiten");
+        editItem.addActionListener(e -> controller.editSelectedClass());
+        editMenu.add(editItem);
+
+        JMenuItem deleteItem = new JMenuItem("Auswahl löschen");
+        deleteItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0));
+        deleteItem.addActionListener(e -> controller.deleteSelectedClass());
+        editMenu.add(deleteItem);
+
+        // Menü: Hilfe
+        JMenu helpMenu = new JMenu("Hilfe");
+        JMenuItem aboutItem = new JMenuItem("Über UMLCraft");
+        aboutItem.addActionListener(e -> JOptionPane.showMessageDialog(
+                this,
+                "UMLCraft v1.0 (MVP)\n"
+                        + "Java 21 · Swing · MVC · JUnit 5 · JSON\n"
+                        + "Entwickelt von Rashid Hosseini (IAL FIAE)",
+                "Über UMLCraft",
+                JOptionPane.INFORMATION_MESSAGE));
+        helpMenu.add(aboutItem);
+
+        menuBar.add(fileMenu);
+        menuBar.add(editMenu);
+        menuBar.add(helpMenu);
         return menuBar;
     }
 
     private JToolBar createToolBar() {
         JToolBar toolBar = new JToolBar();
         toolBar.setFloatable(false);
-        toolBar.add(new JButton("Neu"));
-        toolBar.add(new JButton("Öffnen"));
-        toolBar.add(new JButton("Speichern"));
+
+        JButton newBtn = new JButton("Neu");
+        newBtn.addActionListener(e -> controller.newDiagram());
+        toolBar.add(newBtn);
+
+        JButton openBtn = new JButton("Öffnen");
+        openBtn.addActionListener(e -> controller.openDiagram());
+        toolBar.add(openBtn);
+
+        JButton saveBtn = new JButton("Speichern");
+        saveBtn.addActionListener(e -> controller.saveDiagram());
+        toolBar.add(saveBtn);
+
         toolBar.addSeparator();
-        
+
         JButton editBtn = new JButton("Bearbeiten");
         editBtn.addActionListener(e -> controller.editSelectedClass());
         toolBar.add(editBtn);
@@ -92,7 +161,7 @@ public class MainFrame extends JFrame {
         JButton deleteBtn = new JButton("Löschen");
         deleteBtn.addActionListener(e -> controller.deleteSelectedClass());
         toolBar.add(deleteBtn);
-        
+
         return toolBar;
     }
 
