@@ -11,6 +11,7 @@ import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.geom.Line2D;
+import java.awt.image.BufferedImage;
 
 import javax.swing.JPanel;
 
@@ -273,5 +274,29 @@ public class DiagramPanel extends JPanel {
             }
         }
         return null;
+    }
+    
+    /** Zeichnet das Diagramm sauber (ohne Raster und ohne Auswahlrahmen) in ein Bild. */
+    public BufferedImage renderDiagramImage() {
+        int width = Math.max(getWidth(), 800);
+        int height = Math.max(getHeight(), 600);
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g2 = image.createGraphics();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+        // Weißer Hintergrund (ohne Raster)
+        g2.setColor(Color.WHITE);
+        g2.fillRect(0, 0, width, height);
+
+        if (diagram != null) {
+            for (UmlClass umlClass : diagram.getClasses()) {
+                drawClassBox(g2, umlClass, false, false);
+            }
+            for (UmlRelation rel : diagram.getRelations()) {
+                drawRelation(g2, rel, false);
+            }
+        }
+        g2.dispose();
+        return image;
     }
 }

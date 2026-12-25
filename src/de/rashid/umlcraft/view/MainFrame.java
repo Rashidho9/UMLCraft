@@ -99,6 +99,11 @@ public class MainFrame extends JFrame {
         saveItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_S, InputEvent.CTRL_DOWN_MASK));
         saveItem.addActionListener(e -> controller.saveDiagram());
         fileMenu.add(saveItem);
+        
+        JMenuItem exportPngItem = new JMenuItem("Als PNG exportieren...");
+        exportPngItem.setAccelerator(KeyStroke.getKeyStroke(KeyEvent.VK_E, InputEvent.CTRL_DOWN_MASK));
+        exportPngItem.addActionListener(e -> controller.exportAsPng());
+        fileMenu.add(exportPngItem);
 
         fileMenu.addSeparator();
 

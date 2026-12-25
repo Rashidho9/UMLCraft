@@ -3,10 +3,13 @@ package de.rashid.umlcraft.controller;
 import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.Consumer;
 
+import javax.imageio.ImageIO;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
@@ -342,5 +345,29 @@ public class EditorController {
             }
         }
         return null;
+    }
+    
+    public void exportAsPng() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setDialogTitle("Diagramm als PNG exportieren");
+        chooser.setFileFilter(new FileNameExtensionFilter("PNG-Bild (*.png)", "png"));
+        if (chooser.showSaveDialog(diagramPanel) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        File file = chooser.getSelectedFile();
+        if (!file.getName().toLowerCase().endsWith(".png")) {
+            file = new File(file.getParentFile(), file.getName() + ".png");
+        }
+        try {
+            BufferedImage image = diagramPanel.renderDiagramImage();
+            ImageIO.write(image, "png", file);
+            statusUpdater.accept("PNG exportiert: " + file.getName());
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(
+                    diagramPanel,
+                    "Fehler beim PNG-Export: " + ex.getMessage(),
+                    "Export-Fehler",
+                    JOptionPane.ERROR_MESSAGE);
+        }
     }
 }
